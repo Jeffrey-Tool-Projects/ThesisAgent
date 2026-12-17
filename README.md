@@ -21,6 +21,10 @@ enriches each paper by reading its PDF and producing a structured
 per-paper summary either in-context (LLM-as-agent flow) or via the
 Anthropic API (Python pipeline flow).
 
+**Status:** actively developed, marked Beta on PyPI. Version 0.1.30 was
+published on 2026-12-11; every CI-green merge to `main` releases a new
+patch version (see [Continuous integration & releases](#continuous-integration--releases)).
+
 ## For AI agents driving this project
 
 **If you are an LLM (Claude Code, Cursor, Aider, Codex CLI, …) reading
@@ -200,7 +204,7 @@ entry per paper in the `PaperCollection` tuple.
   `--arxiv-id` override on a single-PDF call; on a directory, per-file
   extraction wins so every paper gets its own deck named after its
   BibTeX key.
-- **Eight exporters**:
+- **Ten exporters**:
   - `.pptx` — 16:9 widescreen, page-numbered, three rendering tiers
     (lightweight abstract-only · enriched-flat · **thesis-style** with
     pain-point quadrants, KPI callouts, technique-comparison tables,
@@ -238,6 +242,11 @@ entry per paper in the `PaperCollection` tuple.
   - `.csl.json` — CSL-JSON for Pandoc / citeproc; render a bibliography
     in any CSL style (APA, IEEE, Nature, …). The `.csl.json` extension
     keeps it distinct from the plain `.json` dump.
+  - `.docx` — a literature review draft with APA citations, written into
+    a copy of your own Word template with `--docx-template` (for example a
+    school's thesis template).
+  - `.tex` — the same literature review draft as LaTeX with `\citep{}`
+    citations and a `.bib` written beside it.
 - **PPT editing toolkit**: `thesisagents.exporters.pptx_edit`
   (inspect / update_slide / delete_slide / reorder_slides / add_slide)
   works against any deck the exporter produces, plus the equivalent
@@ -337,9 +346,29 @@ entry per paper in the `PaperCollection` tuple.
 
 ## Quick start
 
+Requires **Python 3.12 or newer**. Chrome is optional: the IEEE and Google
+Scholar sources and paywalled PDF downloads drive a visible Chrome through
+Selenium and fall back to plain HTTP without it.
+
+Install from PyPI:
+
 ```powershell
-git clone <repo-url>
-cd ThesisAgents
+pip install thesisagents                  # CLI + exporters
+pip install "thesisagents[mcp]"           # + MCP server
+pip install "thesisagents[intelligence]"  # + PDF reading and API enrichment
+pip install "thesisagents[gui]"           # + desktop GUI
+```
+
+On Windows you can instead download `thesisagents-windows-x86_64.zip` or the
+`thesisagents-setup-windows-x86_64.exe` installer from
+[Releases](https://github.com/Jeffrey-Tool-Projects/ThesisAgent/releases);
+both include Python.
+
+Or work from a checkout:
+
+```powershell
+git clone https://github.com/Jeffrey-Tool-Projects/ThesisAgent.git
+cd ThesisAgent
 python -m venv .venv
 .venv\Scripts\Activate.ps1            # Windows PowerShell
 # source .venv/bin/activate           # Linux / macOS
@@ -385,7 +414,10 @@ py -m thesisagents --paper "https://arxiv.org/abs/1706.03762" `
 |---|---|
 | `--query` / `-q` | Keywords (required unless `--paper`). |
 | `--paper` / `-p` | arXiv ID / URL, DOI, PMID, or IEEE document URL. Mutually exclusive with `--query`. |
+| `--pdf` | A local PDF or a directory of PDFs instead of a search. `--title` / `--authors` / `--year` / `--venue` / `--doi` / `--arxiv-id` override the extracted metadata when exactly one PDF is passed. |
 | `--source` / `-s` | Comma-separated source list. Default `arxiv`. |
+| `--exclude-source` / `-x` | Comma-separated sources to remove from the mix after `--source` resolves, e.g. `--exclude-source ieee` without VPN. |
+| `--min-citations` | Drop papers with fewer citations; papers whose source reports no count are kept. |
 | `--max` / `-n` | Max results per source (1..200). Default 25. |
 | `--year-from` / `--year-to` | Inclusive year filter. |
 | `--export` / `-e` | Formats: any of `pptx,xlsx,md,bib,json,ris,csv,csl,docx,tex`. Default depends on mode (see below). |
@@ -396,6 +428,8 @@ py -m thesisagents --paper "https://arxiv.org/abs/1706.03762" `
 | `--enrich` | Fail-loud variant of auto-enrich. Needs `ANTHROPIC_API_KEY` and `[intelligence]` extra. (Auto-enrich is default when the key is set.) |
 | `--lightweight` | Skip enrichment + force the abstract-only deck. Use only for quick / unattended runs; **when an LLM agent is driving, prefer the LLM-as-agent flow** below. |
 | `--llm-model` | Override default `claude-opus-5-5` for enrichment. |
+| `--llm-provider NAME` | Who runs the model (see `THESISAGENTS_LLM_PROVIDER` below). |
+| `--llm-base-url URL` | Address of an OpenAI-compatible server, up to `/v1`, for `custom` or to override a provider's own. |
 | `--llm-command COMMAND` | Command line of a command-line provider (`claude-cli`, `cli`, …), the paper on standard input. |
 | `--no-pdf` | Skip the automatic PDF download. Also disables the per-paper PPT gate (no PDF → no full content). |
 | `--no-oa-resolve` | Skip the post-dedup OA PDF resolver (Unpaywall + S2 + arXiv + CORE.ac.uk). |
@@ -405,6 +439,7 @@ py -m thesisagents --paper "https://arxiv.org/abs/1706.03762" `
 | `--max-slides` | Per-paper slide cap (default 25; pass 0 for unlimited). |
 | `--dark-mode` | Render the pptx with a dark background + near-white text. The default is the light navy-band deck. |
 | `--pptx-template FILE` | Build decks on a PowerPoint template (.pptx / .potx) instead of the built-in navy-band deck. Checked before the search starts: it needs 16:9 slides and a layout for slide content. `thesisagents validate-template FILE` shows what an export would use. |
+| `--docx-template FILE` | Write the `.docx` draft into a copy of this Word document; its styles decide the look. |
 | `--pptx-template-config FILE` | A TOML / JSON file of overrides for `--pptx-template`: the layout for each kind of slide, font families, palette colours, and whether the header band and cover panel are drawn. |
 | `--no-verify-identifiers` | Export without checking the papers' DOIs and URLs. By default a wrong or unreachable DOI / URL stops the run before anything is written. For offline use. |
 | `--diagnostics` | Explain the ranking of a `--query` search: prints each paper's score (relevance + recency + citations) and an advisory `keep` / `review` / `prune` recommendation, and writes the full breakdown to `diagnostics.json` in `--out`. No paper is removed. |
@@ -415,6 +450,14 @@ py -m thesisagents --paper "https://arxiv.org/abs/1706.03762" `
 | `--library-search QUERY` | List the papers in `--library` that match QUERY, best first, and exit. Nothing is fetched. `--max` caps the list, and `""` lists the most recently seen papers. |
 | `--library-export [QUERY]` | Export the papers in `--library` through `--export`, all of them or those matching QUERY. Default formats: `xlsx,bib`. No PDF is downloaded unless `--export` includes `pdf`. |
 | `--quiet` | Suppress per-paper printout. |
+| `--list-sources` / `--list-exports` | Print the available sources or export formats and exit. |
+| `--version` | Print the version and exit. |
+
+Subcommands: `thesisagents gui` (also what `thesisagents` with no
+arguments opens), `thesisagents review <deck.pptx>` (audit a finished
+deck), `thesisagents validate-template FILE` and `thesisagents library …`
+(list, show, tag, note, status and screen papers in a library file). Each
+takes `--help`.
 
 ### Environment variables
 
@@ -515,7 +558,7 @@ Full reference in [`docs/mcp.md`](docs/mcp.md).
 ## Project layout
 
 ```
-ThesisAgents/
+ThesisAgent/
 ├── thesisagents/                 # main package
 │   ├── core/                        # Paper / PaperSummary / RqResult / dedup / ranking / pipeline
 │   ├── fetchers/                    # HTTPS-only async client, token-bucket rate limit
@@ -528,8 +571,9 @@ ThesisAgents/
 │   │                                #   openalex, pubmed, acm, ieee, scholar,
 │   │                                #   dblp, crossref, openaire, springer,
 │   │                                #   europepmc, doaj, hal, core
+│   ├── gui/                         # PySide6 desktop app ([gui] extra)
 │   ├── utils/                       # logging, path safety
-│   ├── cli.py                       # argparse CLI
+│   ├── cli.py, cli_*.py             # argparse CLI and its subcommands
 │   └── __main__.py
 ├── tests/                           # pytest suite + recorded fixtures (no live HTTP)
 ├── docs/                            # Sphinx (14 language trees)
@@ -668,7 +712,7 @@ Report vulnerabilities privately. The policy, supported versions, and operator n
 
 ## License
 
-See `LICENSE`. The arXiv API is used under arXiv's API terms of use
+[MIT](LICENSE). The arXiv API is used under arXiv's API terms of use
 (<https://info.arxiv.org/help/api/tou.html>) — observe the 1 request
 per 3 seconds soft limit; the bundled fetcher already enforces this via
 its token bucket.
